@@ -1,19 +1,7 @@
 import { EventEmitter } from 'node:events'
 import type { Logger } from 'pino'
-import {
-  linkDevice,
-  finishLink,
-  receiveMessages,
-  stopReceiving,
-  sendMessage as nativeSendMessage,
-  sendGroupMessage as nativeSendGroupMessage,
-  sendReaction as nativeSendReaction,
-  getProfile,
-  listContacts,
-  listGroups,
-  register as nativeRegister,
-  confirmRegistration as nativeConfirmRegistration,
-} from '@milady/signal-native'
+import type { SignalEngine } from '../Engine/types.js'
+import { createDefaultEngine, probeEngine } from '../Engine/default.js'
 import type {
   SignalSocketConfig,
   SignalEventMap,
@@ -34,7 +22,6 @@ import {
   sendMediaMessage,
 } from '../Utils/media.js'
 import {
-  loadNative,
   hasNativeDownload,
   hasNativeUpload,
   hasNativeTyping,
@@ -134,6 +121,7 @@ function mapIncoming(raw: any, downloadAvailable: boolean): SignalMessage {
 
 export function makeSignalSocket(config: SignalSocketConfig) {
   const dataPath = resolveAuthPath(config.auth)
+  const engine: SignalEngine = config.engine ?? createDefaultEngine()
   const deviceName = config.deviceName ?? 'Signal Baileys'
   const logger: Logger = config.logger ?? makeLogger('info')
   const printQR = config.printQRInTerminal ?? false
@@ -169,37 +157,31 @@ export function makeSignalSocket(config: SignalSocketConfig) {
 
   async function probeMediaCaps() {
     try {
-      const n = await loadNative()
-      mediaCaps = {
-        download: hasNativeDownload(n),
-        upload: hasNativeUpload(n),
-      }
-      nativeCaps = {
-        typing: hasNativeTyping(n),
-        readReceipts: hasNativeReadReceipt(n),
-        delete: hasNativeDelete(n),
-      }
-      if (!mediaCaps.download || !mediaCaps.upload) {
-        logger.debug(
-          mediaCaps,
-          'Native attachment download/upload not available yet — metadata only'
-        )
-      }
+      await probeEngine(engine)
     } catch {
       /* ignore */
+    }
+    mediaCaps = { download: hasNativeDownload(engine), upload: hasNativeUpload(engine) }
+    nativeCaps = {
+      typing: hasNativeTyping(engine),
+      readReceipts: hasNativeReadReceipt(engine),
+      delete: hasNativeDelete(engine),
+    }
+    if (!mediaCaps.download || !mediaCaps.upload) {
+      logger.debug(mediaCaps, 'Engine attachment download/upload not available — metadata only')
     }
   }
 
   async function startLinkFlow() {
     try {
       emitConnection({ connection: 'connecting' })
-      const provisioningUrl = await linkDevice(dataPath, deviceName)
+      const provisioningUrl = await engine.link(dataPath, deviceName)
       if (printQR) await printQRToTerminal(provisioningUrl)
       emitConnection({ connection: 'connecting', qr: provisioningUrl })
-      await finishLink(dataPath)
+      await engine.finishLink(dataPath)
       markLinked()
       try {
-        profileCache = await getProfile(dataPath)
+        profileCache = await engine.getProfile(dataPath)
       } catch {
         /* ignore */
       }
@@ -223,7 +205,8 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     try {
       emitConnection({ connection: 'connecting' })
       logger.info({ phone: reg.phoneNumber }, 'Starting primary registration')
-      await nativeRegister(dataPath, reg.phoneNumber, !!reg.useVoice)
+      if (!engine.register) throw nativeMissingError('Primary registration')
+      await engine.register(dataPath, reg.phoneNumber, !!reg.useVoice)
       emitConnection({ connection: 'connecting', registrationCodeRequired: true })
       logger.info('Awaiting SMS/voice confirmation code — call sock.confirmRegistration(code)')
     } catch (err: any) {
@@ -239,7 +222,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
   async function tryExistingSession() {
     try {
       emitConnection({ connection: 'connecting' })
-      const profile = await getProfile(dataPath)
+      const profile = await engine.getProfile(dataPath)
       markLinked()
       profileCache = profile
       await probeMediaCaps()
@@ -255,13 +238,13 @@ export function makeSignalSocket(config: SignalSocketConfig) {
 
   async function refreshContactsAndGroups() {
     try {
-      const contacts = await listContacts(dataPath)
+      const contacts = await engine.listContacts(dataPath)
       if (contacts?.length) ev.emit('contacts.upsert', contacts as SignalContact[])
     } catch (err) {
       logger.debug({ err }, 'listContacts failed')
     }
     try {
-      const groups = await listGroups(dataPath)
+      const groups = await engine.listGroups(dataPath)
       if (groups?.length) ev.emit('groups.upsert', groups as SignalGroup[])
     } catch (err) {
       logger.debug({ err }, 'listGroups failed')
@@ -296,7 +279,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     ;(async () => {
       let failure: Error | undefined
       try {
-        await receiveMessages(dataPath, (raw: any) => {
+        await engine.receiveMessages(dataPath, (raw: any) => {
           if (closed) return
           if (reconnectAttempts > 0) {
             reconnectAttempts = 0
@@ -327,6 +310,9 @@ export function makeSignalSocket(config: SignalSocketConfig) {
   const sock = {
     ev,
 
+    /** The engine this socket runs on. */
+    engine,
+
     async connect() {
       closed = false
       const restored = await tryExistingSession()
@@ -339,10 +325,11 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     },
 
     async confirmRegistration(code: string) {
-      await nativeConfirmRegistration(dataPath, code)
+      if (!engine.confirmRegistration) throw nativeMissingError('Primary registration')
+      await engine.confirmRegistration(dataPath, code)
       markLinked()
       try {
-        profileCache = await getProfile(dataPath)
+        profileCache = await engine.getProfile(dataPath)
       } catch {
         /* ignore */
       }
@@ -368,7 +355,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
       if (typeof content === 'object' && content !== null && 'react' in content) {
         const { text: emoji, key } = content.react
         const target = stripJid(key.remoteJid || jid)
-        await nativeSendReaction(dataPath, target, emoji, Number(key.id))
+        await engine.sendReaction(dataPath, target, emoji, Number(key.id))
         return { timestamp: Date.now() }
       }
 
@@ -378,6 +365,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
       if (typeof content === 'object' && content !== null) {
         if ('image' in content) {
           return sendMediaMessage(
+            engine,
             dataPath,
             target,
             group,
@@ -387,6 +375,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
         }
         if ('video' in content) {
           return sendMediaMessage(
+            engine,
             dataPath,
             target,
             group,
@@ -395,10 +384,10 @@ export function makeSignalSocket(config: SignalSocketConfig) {
           )
         }
         if ('audio' in content) {
-          return sendMediaMessage(dataPath, target, group, content.audio)
+          return sendMediaMessage(engine, dataPath, target, group, content.audio)
         }
         if ('document' in content) {
-          return sendMediaMessage(dataPath, target, group, {
+          return sendMediaMessage(engine, dataPath, target, group, {
             ...content.document,
             mimetype: content.mimetype ?? content.document.mimetype,
             fileName: content.fileName ?? content.document.fileName,
@@ -408,15 +397,15 @@ export function makeSignalSocket(config: SignalSocketConfig) {
 
       const text = typeof content === 'string' ? content : (content as { text: string }).text
       if (group) {
-        const result = await nativeSendGroupMessage(dataPath, target, text)
+        const result = await engine.sendGroupMessage(dataPath, target, text)
         return { timestamp: result?.timestamp ?? Date.now() }
       }
-      const result = await nativeSendMessage(dataPath, target, text)
+      const result = await engine.sendMessage(dataPath, target, text)
       return { timestamp: result?.timestamp ?? Date.now() }
     },
 
     async sendReaction(jid: string, emoji: string, targetTimestamp: number) {
-      await nativeSendReaction(dataPath, stripJid(jid), emoji, targetTimestamp)
+      await engine.sendReaction(dataPath, stripJid(jid), emoji, targetTimestamp)
     },
 
     /**
@@ -427,11 +416,11 @@ export function makeSignalSocket(config: SignalSocketConfig) {
       message: SignalMessage,
       opts?: { attachmentIndex?: number }
     ): Promise<Buffer> {
-      return downloadMediaMessageHelper(dataPath, message, opts)
+      return downloadMediaMessageHelper(engine, dataPath, message, opts)
     },
 
     async downloadAttachment(attachment: SignalAttachment): Promise<Buffer> {
-      return downloadAttachmentHelper(dataPath, attachment)
+      return downloadAttachmentHelper(engine, dataPath, attachment)
     },
 
     /** Whether current native build supports attachment binary transfer */
@@ -441,28 +430,28 @@ export function makeSignalSocket(config: SignalSocketConfig) {
 
     /** Show / hide the typing indicator. Needs native support (see `sock.capabilities`). */
     async sendTyping(jid: string, started = true): Promise<void> {
-      const n = await loadNative()
-      if (!hasNativeTyping(n) || !n.sendTyping) throw nativeMissingError('Typing indicators')
-      await n.sendTyping(dataPath, stripJid(jid), started)
+      await probeEngine(engine)
+      if (!engine.sendTyping) throw nativeMissingError('Typing indicators')
+      await engine.sendTyping(dataPath, stripJid(jid), started)
     },
 
     /** Mark messages from a sender as read. Needs native support. */
     async readMessages(keys: { remoteJid: string; id: string }[]): Promise<void> {
-      const n = await loadNative()
-      if (!hasNativeReadReceipt(n) || !n.sendReadReceipt) throw nativeMissingError('Read receipts')
+      await probeEngine(engine)
+      if (!engine.sendReadReceipt) throw nativeMissingError('Read receipts')
       const bySender = new Map<string, number[]>()
       for (const k of keys) {
         const sender = stripJid(k.remoteJid)
         bySender.set(sender, [...(bySender.get(sender) ?? []), Number(k.id)])
       }
-      for (const [sender, timestamps] of bySender) await n.sendReadReceipt(dataPath, sender, timestamps)
+      for (const [sender, timestamps] of bySender) await engine.sendReadReceipt(dataPath, sender, timestamps)
     },
 
     /** Delete a sent message for everyone. Needs native support. */
     async deleteMessage(jid: string, key: { id: string }): Promise<void> {
-      const n = await loadNative()
-      if (!hasNativeDelete(n) || !n.sendDeleteMessage) throw nativeMissingError('Message deletion')
-      await n.sendDeleteMessage(dataPath, stripJid(jid), Number(key.id))
+      await probeEngine(engine)
+      if (!engine.sendDeleteMessage) throw nativeMissingError('Message deletion')
+      await engine.sendDeleteMessage(dataPath, stripJid(jid), Number(key.id))
     },
 
     /** Everything optional the installed native build supports. */
@@ -471,23 +460,23 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     },
 
     async groupFetchAllParticipating(): Promise<Record<string, SignalGroup>> {
-      const groups = (await listGroups(dataPath)) as SignalGroup[]
+      const groups = (await engine.listGroups(dataPath)) as SignalGroup[]
       const map: Record<string, SignalGroup> = {}
       for (const g of groups) map[`${g.id}@g.us`] = g
       return map
     },
 
     async fetchContacts(): Promise<SignalContact[]> {
-      return (await listContacts(dataPath)) as SignalContact[]
+      return (await engine.listContacts(dataPath)) as SignalContact[]
     },
 
     async fetchGroups(): Promise<SignalGroup[]> {
-      return (await listGroups(dataPath)) as SignalGroup[]
+      return (await engine.listGroups(dataPath)) as SignalGroup[]
     },
 
     async fetchProfile(): Promise<SignalProfile | null> {
       try {
-        profileCache = await getProfile(dataPath)
+        profileCache = await engine.getProfile(dataPath)
         return profileCache
       } catch {
         return profileCache
@@ -501,7 +490,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
         reconnectTimer = null
       }
       try {
-        await stopReceiving(dataPath)
+        await engine.stopReceiving(dataPath)
       } catch {
         /* ignore */
       }

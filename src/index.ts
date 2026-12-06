@@ -41,3 +41,6 @@ export {
 } from './Utils/jid.js'
 export { getContentType, extractMessageText, isMediaMessage } from './Utils/messages.js'
 export type { SignalContentType } from './Utils/messages.js'
+
+export type { SignalEngine, EngineMessage } from './Engine/types.js'
+export { createDefaultEngine } from './Engine/default.js'

@@ -26,6 +26,7 @@ It is unofficial and not affiliated with or endorsed by Signal. Use it responsib
 | **Reliability** | Auto-reconnect with exponential backoff and a Baileys-style multi-file auth state. |
 | **Registration** | Register a primary number by SMS or voice call. |
 | **Storage** | Multi-file auth, plus optional Redis for multi-instance metadata. |
+| **Pluggable engine** | The socket runs on a small `SignalEngine` interface. Bring your own engine with `makeSignalSocket({ engine })`. See [docs/ENGINE.md](docs/ENGINE.md). |
 | **Helpers** | Baileys-style JID and message helpers: `jidNormalizedUser`, `isJidGroup`, `getContentType`, `extractMessageText`. |
 | **Media API** | `sendMessage` with `image` / `video` / `audio` / `document`, and `downloadMediaMessage`. The API is in place; see [Media](#media). |
 | **Typing, read receipts, delete** | `sock.sendTyping`, `sock.readMessages`, `sock.deleteMessage`. They switch on automatically when the engine supports them. |
@@ -72,6 +73,14 @@ await sock.connect()
 ```
 
 The first run prints a QR code. After you scan it, the session is saved and the next run connects on its own.
+
+## Bring your own engine
+
+```ts
+const sock = makeSignalSocket({ auth: state, engine: myEngine })
+```
+
+The default engine is an optional dependency, so if you pass your own you can install with `npm install --omit=optional`. The contract and a roadmap for building a full engine are in [docs/ENGINE.md](docs/ENGINE.md).
 
 ## Messages & reactions
 

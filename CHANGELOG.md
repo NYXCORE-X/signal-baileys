@@ -3,6 +3,7 @@
 ## 0.3.0 — renamed to `@nyxcore/signal-baileys`
 
 
+- Pluggable engine: `makeSignalSocket({ engine })` with a documented `SignalEngine` interface (`docs/ENGINE.md`); the built-in engine is now an optional dependency and loads lazily
 - Auto-reconnect with exponential backoff (`autoReconnect`, `reconnectDelayMs`, `maxReconnectAttempts`)
 - Baileys-style helpers: `isJidGroup`, `isJidUser`, `jidNormalizedUser`, `jidDecode`, `getContentType`, `extractMessageText`, `isMediaMessage`
 - `sock.sendTyping`, `sock.readMessages`, `sock.deleteMessage` and `sock.capabilities` (activate automatically once the native engine exposes them)

@@ -1,4 +1,5 @@
 import type { Logger } from 'pino'
+import type { SignalEngine } from './Engine/types.js'
 
 export type ConnectionState = 'close' | 'connecting' | 'open'
 
@@ -22,6 +23,8 @@ export interface SignalSocketConfig {
     phoneNumber: string
     useVoice?: boolean
   }
+  /** Your own Signal engine. Defaults to the built-in one. */
+  engine?: SignalEngine
   /** Reconnect the receive loop automatically when it drops (default true). */
   autoReconnect?: boolean
   /** Base delay for exponential backoff, in ms (default 2000, capped at 60000). */

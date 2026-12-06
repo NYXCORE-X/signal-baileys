@@ -3,8 +3,8 @@ import { join, basename, extname } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import type { MediaUploadData, SignalAttachment, SignalMessage } from '../types.js'
+import type { SignalEngine } from '../Engine/types.js'
 import {
-  loadNative,
   hasNativeDownload,
   hasNativeUpload,
   ATTACHMENT_NATIVE_MISSING,
@@ -70,6 +70,7 @@ export async function materializeUpload(
  * Uses native downloadAttachment when available; otherwise throws with guidance.
  */
 export async function downloadMediaMessage(
+  engine: SignalEngine,
   dataPath: string,
   message: SignalMessage,
   opts?: { attachmentIndex?: number }
@@ -79,15 +80,15 @@ export async function downloadMediaMessage(
   if (!att) {
     throw new Error('No attachment on this message')
   }
-  return downloadAttachment(dataPath, att)
+  return downloadAttachment(engine, dataPath, att)
 }
 
 export async function downloadAttachment(
+  engine: SignalEngine,
   dataPath: string,
   attachment: SignalAttachment
 ): Promise<Buffer> {
-  const native = await loadNative()
-  if (!hasNativeDownload(native) || !native.downloadAttachment) {
+  if (!hasNativeDownload(engine) || !engine.downloadAttachment) {
     const err = new Error(ATTACHMENT_NATIVE_MISSING)
     ;(err as any).code = 'ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING'
     throw err
@@ -100,7 +101,7 @@ export async function downloadAttachment(
     ...(attachment.raw ?? {}),
   }
 
-  const result = await native.downloadAttachment(dataPath, payload)
+  const result = await engine.downloadAttachment(dataPath, payload)
   return Buffer.isBuffer(result) ? result : Buffer.from(result)
 }
 
@@ -108,14 +109,14 @@ export async function downloadAttachment(
  * Send a media file (image/video/audio/document) if native upload exists.
  */
 export async function sendMediaMessage(
+  engine: SignalEngine,
   dataPath: string,
   jidTarget: string,
   isGroup: boolean,
   data: MediaUploadData,
   caption?: string
 ): Promise<{ timestamp: number }> {
-  const native = await loadNative()
-  if (!hasNativeUpload(native)) {
+  if (!hasNativeUpload(engine)) {
     const err = new Error(ATTACHMENT_NATIVE_MISSING)
     ;(err as any).code = 'ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING'
     throw err
@@ -123,8 +124,8 @@ export async function sendMediaMessage(
 
   const { filePath, mimetype, cleanup } = await materializeUpload(data)
   try {
-    if (isGroup && native.sendGroupMessageWithAttachment) {
-      return await native.sendGroupMessageWithAttachment(
+    if (isGroup && engine.sendGroupMessageWithAttachment) {
+      return await engine.sendGroupMessageWithAttachment(
         dataPath,
         jidTarget,
         caption ?? null,
@@ -132,8 +133,8 @@ export async function sendMediaMessage(
         mimetype
       )
     }
-    if (!isGroup && native.sendMessageWithAttachment) {
-      return await native.sendMessageWithAttachment(
+    if (!isGroup && engine.sendMessageWithAttachment) {
+      return await engine.sendMessageWithAttachment(
         dataPath,
         jidTarget,
         caption ?? null,
