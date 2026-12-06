@@ -1,98 +1,61 @@
-# signal-baileys
+<div align="center">
 
-**Baileys-style Signal connector for Node.js**
+# NYXCORE Signal Baileys
 
-Clean TypeScript API inspired by [Baileys](https://github.com/WhiskeySockets/Baileys), built on `@milady/signal-native` (Presage + napi-rs).
+**A Baileys-style Signal library for Node.js, built for bots.**
 
-> Unofficial. Not affiliated with Signal. Use responsibly.
+`@nyxcore/signal-baileys` · TypeScript · QR linking · End-to-end encrypted · MIT
 
-## Features
+</div>
 
-| Feature | Status |
-|--------|--------|
-| Device linking (QR / secondary) | ✅ |
-| Terminal QR rendering | ✅ (optional `qrcode`) |
-| Session restore | ✅ |
-| Send / receive text | ✅ |
-| Groups list + send to group | ✅ |
-| Reactions (send + receive) | ✅ |
-| Attachment **metadata** | ✅ |
-| Attachment **download / upload API** | ✅ ready — needs native bindings |
-| Primary registration (SMS/voice) | ⚠️ Wired |
-| Multi-file auth | ✅ |
-| Redis auth metadata | ✅ (optional `ioredis`) |
-| Auto-reconnect (exponential backoff) | ✅ |
-| Typing indicator / read receipts / delete | ✅ API ready — needs native bindings (`sock.capabilities`) |
-| JID + message helpers | ✅ |
+NYXCORE Signal Baileys brings the [Baileys](https://github.com/WhiskeySockets/Baileys) developer experience to **Signal**: `makeSignalSocket`, `sock.ev`, `sendMessage`, a multi-file auth state, and the same event-driven style you already use for WhatsApp bots. Link it as a device, listen for messages, reply, react, talk to groups.
+
+It is unofficial and not affiliated with or endorsed by Signal. Use it responsibly: no spam, no stalkerware, no bulk unsolicited messaging.
+
+> [!NOTE]
+> Same family as [NYXCORE Baileys](https://github.com/NYXCORE-X/NYXCORE-BAILEY) for WhatsApp. If you know one, you already know the other.
+
+## What you get
+
+| Area | Status |
+|---|---|
+| **Linking** | Link as a secondary device with a QR code, rendered right in your terminal. Sessions are restored on restart. |
+| **Messaging** | Send and receive text, in direct chats and groups. |
+| **Reactions** | Send and receive emoji reactions. |
+| **Groups & contacts** | List groups and contacts, send to any group. |
+| **Reliability** | Auto-reconnect with exponential backoff and a Baileys-style multi-file auth state. |
+| **Registration** | Register a primary number by SMS or voice call. |
+| **Storage** | Multi-file auth, plus optional Redis for multi-instance metadata. |
+| **Helpers** | Baileys-style JID and message helpers: `jidNormalizedUser`, `isJidGroup`, `getContentType`, `extractMessageText`. |
+| **Media API** | `sendMessage` with `image` / `video` / `audio` / `document`, and `downloadMediaMessage`. The API is in place; see [Media](#media). |
+| **Typing, read receipts, delete** | `sock.sendTyping`, `sock.readMessages`, `sock.deleteMessage`. They switch on automatically when the engine supports them. |
 
 ## Install
 
 ```bash
-npm install signal-baileys
-npm install qrcode   # nicer terminal QR
+npm install @nyxcore/signal-baileys
+npm install qrcode   # optional: nicer terminal QR
 ```
 
-## Media (download / upload)
-
-Baileys-style API is implemented in this package:
-
-```ts
-// Send image / video / document / audio
-await sock.sendMessage(jid, {
-  image: { url: './photo.jpg' },
-  caption: 'hello',
-})
-
-await sock.sendMessage(jid, {
-  document: { url: './report.pdf', fileName: 'report.pdf', mimetype: 'application/pdf' },
-})
-
-// Download incoming media
-sock.ev.on('messages.upsert', async (msgs) => {
-  for (const m of msgs) {
-    if (!m.attachments?.length) continue
-    try {
-      const buf = await sock.downloadMediaMessage(m)
-      await writeFile(`./inbox/${m.attachments[0].fileName ?? 'file'}`, buf)
-    } catch (e: any) {
-      if (e.code === 'ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING') {
-        console.log('Native binary transfer not available yet — metadata only:', m.attachments)
-      } else throw e
-    }
-  }
-})
-
-// Capability probe
-console.log(sock.mediaCapabilities) // { download: false, upload: false } until native lands
-```
-
-### Why might download/upload throw?
-
-`@milady/signal-native` currently only returns attachment **metadata** (`contentType`, `fileName`, `size`).  
-Presage (Rust) *can* `get_attachment` / upload, but those functions are **not bound** in the napi layer yet.
-
-This library:
-
-1. Exposes the full Baileys-style media API **now**
-2. Auto-detects `downloadAttachment` / `sendMessageWithAttachment` when upstream adds them
-3. Throws `ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING` with a clear message until then
-
-Track / contribute: https://github.com/milady-ai/signal-native
+Node 20+.
 
 ## Quick start
 
 ```ts
-import { makeSignalSocket, useMultiFileAuthState } from 'signal-baileys'
+import { makeSignalSocket, useMultiFileAuthState } from '@nyxcore/signal-baileys'
 
-const { state } = await useMultiFileAuthState('./signal-data')
+const { state, saveCreds } = await useMultiFileAuthState('./signal-data')
+
 const sock = makeSignalSocket({
   auth: state,
   deviceName: 'My Bot',
-  printQRInTerminal: true,
+  printQRInTerminal: true, // scan with Signal → Settings → Linked devices
 })
 
-sock.ev.on('connection.update', (u) => {
-  if (u.connection === 'open') console.log('online', sock.user)
+sock.ev.on('creds.update', saveCreds)
+
+sock.ev.on('connection.update', ({ connection }) => {
+  if (connection === 'open') console.log('online as', sock.user)
 })
 
 sock.ev.on('messages.upsert', async (msgs) => {
@@ -108,37 +71,87 @@ sock.ev.on('messages.upsert', async (msgs) => {
 await sock.connect()
 ```
 
+The first run prints a QR code. After you scan it, the session is saved and the next run connects on its own.
+
+## Messages & reactions
+
+```ts
+// text
+await sock.sendMessage(jid, { text: 'hello' })
+
+// group (jid ends with @g.us)
+const groups = await sock.fetchGroups()
+await sock.sendMessage(`${groups[0].id}@g.us`, { text: 'hello group' })
+
+// react to a message (the key id is the message timestamp)
+await sock.sendMessage(jid, {
+  react: { text: '🔥', key: { id: String(msg.messageTimestamp) } },
+})
+```
+
+Incoming reactions arrive on `messages.upsert` with `msg.isReaction === true` and the emoji in `msg.message.reactionMessage.text`.
+
 ## Reconnect & helpers
 
 ```ts
 const sock = makeSignalSocket({
   auth: state,
-  autoReconnect: true,       // default
-  reconnectDelayMs: 2000,    // backoff base, capped at 60s
-  maxReconnectAttempts: 10,  // 0 = never give up
+  autoReconnect: true,      // default
+  reconnectDelayMs: 2000,   // backoff base, capped at 60s
+  maxReconnectAttempts: 10, // 0 = never give up
 })
 
-import { jidNormalizedUser, isJidGroup, extractMessageText, getContentType } from 'signal-baileys'
+import { jidNormalizedUser, isJidGroup, extractMessageText, getContentType } from '@nyxcore/signal-baileys'
 
 console.log(sock.capabilities) // { download, upload, typing, readReceipts, delete }
-await sock.sendTyping(jid, true) // throws ERR_SIGNAL_NATIVE_MISSING until native supports it
 ```
 
-## Groups & reactions
+While reconnecting you get `connection: 'connecting'`; when it works again, `connection: 'open'`. If it gives up, you get `connection: 'close'` with `lastDisconnect`.
+
+## Media
 
 ```ts
-const groups = await sock.fetchGroups()
-await sock.sendMessage(`${groups[0].id}@g.us`, { text: 'hello group' })
-
+// send
+await sock.sendMessage(jid, { image: { url: './photo.jpg' }, caption: 'hello' })
 await sock.sendMessage(jid, {
-  react: { text: '🔥', key: { id: String(targetTs) } },
+  document: { url: './report.pdf', fileName: 'report.pdf', mimetype: 'application/pdf' },
 })
+
+// receive
+sock.ev.on('messages.upsert', async (msgs) => {
+  for (const m of msgs) {
+    if (!m.attachments?.length) continue
+    try {
+      const buf = await sock.downloadMediaMessage(m)
+      await writeFile(`./inbox/${m.attachments[0].fileName ?? 'file'}`, buf)
+    } catch (e: any) {
+      if (e.code === 'ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING') {
+        console.log('Binary transfer not available yet, metadata only:', m.attachments)
+      } else throw e
+    }
+  }
+})
+```
+
+> [!IMPORTANT]
+> Right now the underlying Signal engine only reports attachment **metadata** (type, file name, size). Sending and downloading files throws `ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING` until the engine supports binary transfer. The API is already in place and starts working the moment it does, with no code changes on your side. Check `sock.capabilities` to see what your install supports.
+
+## Registering a primary number
+
+```ts
+const sock = makeSignalSocket({
+  auth: state,
+  registration: { phoneNumber: '+15551234567', useVoice: false },
+})
+
+await sock.connect() // sends the SMS (or voice call)
+await sock.confirmRegistration('123-456')
 ```
 
 ## Redis auth (metadata)
 
 ```ts
-import { useRedisAuthState, makeSignalSocket } from 'signal-baileys'
+import { useRedisAuthState, makeSignalSocket } from '@nyxcore/signal-baileys'
 
 const { state } = await useRedisAuthState({
   dataPath: './signal-data',
@@ -146,26 +159,36 @@ const { state } = await useRedisAuthState({
 })
 ```
 
-Crypto keys stay on disk; Redis holds linked/phone metadata.
+Encryption keys always stay on local disk. Redis only holds link metadata (linked flag, phone number, uuid), which is handy when several instances share one account record.
 
 ## Examples
 
 ```bash
-npm run example:link
-npm run example:bot
-npm run example:register
+npm run example:link       # link a device with a QR code
+npm run example:bot        # ping / groups / reactions bot
+npm run example:register   # register a primary number
 ```
 
-## License
+## Events
 
-MIT (this package). See `LICENSE`. Check `@milady/signal-native` / Presage for AGPL implications.
+| Event | Payload |
+|---|---|
+| `connection.update` | `{ connection, qr?, lastDisconnect?, isNewLogin?, registrationCodeRequired? }` |
+| `messages.upsert` | `(messages, 'notify')` |
+| `contacts.upsert` | contacts list |
+| `groups.upsert` | groups list |
+| `creds.update` | fired after linking or registering, save your creds here |
+
+## License & credits
+
+MIT for this package, see [LICENSE](LICENSE). Built by [NYXCORE-X](https://github.com/NYXCORE-X), with API design inspired by [Baileys](https://github.com/WhiskeySockets/Baileys).
+
+This library runs on a native Signal engine that has its own license terms, and parts of it may be AGPL. If you ship a closed-source or commercial product, check the licenses of your installed dependencies first.
 
 ---
 
+<div align="center">
+
 Built by [NYXCORE-X](https://github.com/NYXCORE-X)
 
-## Releasing (maintainers)
-
-1. Add an npm automation token as the `NPM_TOKEN` repository secret.
-2. `npm version patch` (or `minor` / `major`), then `git push --follow-tags`.
-3. The `Release to npm` workflow builds, publishes with provenance, and creates a GitHub release.
+</div>

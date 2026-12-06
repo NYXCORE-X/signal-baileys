@@ -23,7 +23,7 @@ async function pathExists(p: string) {
 
 /**
  * Multi-file auth state (Baileys-style).
- * Crypto keys live under dataPath (managed by @milady/signal-native).
+ * Crypto keys live under dataPath (managed by the native engine).
  * We keep lightweight metadata alongside.
  */
 export async function useMultiFileAuthState(dataPath: string): Promise<{

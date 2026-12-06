@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.3.0
+## 0.3.0 — renamed to `@nyxcore/signal-baileys`
+
 
 - Auto-reconnect with exponential backoff (`autoReconnect`, `reconnectDelayMs`, `maxReconnectAttempts`)
 - Baileys-style helpers: `isJidGroup`, `isJidUser`, `jidNormalizedUser`, `jidDecode`, `getContentType`, `extractMessageText`, `isMediaMessage`
-- `sock.sendTyping`, `sock.readMessages`, `sock.deleteMessage` and `sock.capabilities` (activate automatically when `@milady/signal-native` exposes them)
+- `sock.sendTyping`, `sock.readMessages`, `sock.deleteMessage` and `sock.capabilities` (activate automatically once the native engine exposes them)
 - Fix: `npm run build` failed on dead code in `qr.ts`
 - Fix: logger crashed when optional `pino-pretty` was not installed
 - Fix: `connect()` after `end()` never restarted receiving

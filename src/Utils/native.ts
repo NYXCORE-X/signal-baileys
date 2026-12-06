@@ -1,5 +1,5 @@
 /**
- * Soft probes for optional @milady/signal-native APIs.
+ * Soft probes for optional native engine APIs.
  * Attachment download/upload are not in the published bindings yet;
  * when upstream adds them, we pick them up automatically.
  */
@@ -52,15 +52,13 @@ export function hasNativeUpload(n: NativeFns): boolean {
 }
 
 export const ATTACHMENT_NATIVE_MISSING = `
-Attachment binary transfer is not exposed by @milady/signal-native yet.
+Attachment binary transfer is not exposed by the installed Signal native engine yet.
 
 Presage (Rust) supports get_attachment / upload, but the napi bindings only
 pass metadata today: { contentType, fileName, size }.
 
-Options:
-  1. Watch / contribute downloadAttachment + sendMessageWithAttachment upstream:
-     https://github.com/milady-ai/signal-native
-  2. When those land, signal-baileys will use them automatically — no API change.
+Once the engine adds downloadAttachment + sendMessageWithAttachment,
+@nyxcore/signal-baileys will use them automatically — no API change.
 `.trim()
 
 export function hasNativeTyping(n: NativeFns): boolean {
@@ -77,8 +75,8 @@ export function hasNativeDelete(n: NativeFns): boolean {
 
 export function nativeMissingError(feature: string): Error {
   const err = new Error(
-    `${feature} is not exposed by the installed @milady/signal-native yet. ` +
-      'signal-baileys will use it automatically once upstream adds it: https://github.com/milady-ai/signal-native'
+    `${feature} is not exposed by the installed Signal native engine yet. ` +
+      '@nyxcore/signal-baileys will use it automatically once the engine adds it.'
   )
   ;(err as any).code = 'ERR_SIGNAL_NATIVE_MISSING'
   return err

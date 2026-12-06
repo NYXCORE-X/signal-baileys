@@ -1,5 +1,5 @@
 {
-  "name": "signal-baileys",
+  "name": "@nyxcore/signal-baileys",
   "version": "0.3.0",
   "description": "Baileys-style Signal connector for Node.js — QR linking, groups, reactions, registration, Redis auth.",
   "type": "module",

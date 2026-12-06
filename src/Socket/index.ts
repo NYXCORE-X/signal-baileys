@@ -421,7 +421,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
 
     /**
      * Download media bytes for an incoming message.
-     * Requires native `downloadAttachment` (not shipped yet in @milady/signal-native).
+     * Requires native `downloadAttachment` (not shipped yet in the native engine).
      */
     async downloadMediaMessage(
       message: SignalMessage,
