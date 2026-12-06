@@ -303,9 +303,21 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     }, delay)
   }
 
+  /** After a reconnect, call the connection healthy once the receive loop has stayed up for a moment. */
+  let readyTimer: ReturnType<typeof setTimeout> | null = null
+
   function startReceiveLoop() {
     if (receiveLoopRunning || closed) return
     receiveLoopRunning = true
+    if (reconnectAttempts > 0) {
+      readyTimer = setTimeout(() => {
+        readyTimer = null
+        if (receiveLoopRunning && !closed && reconnectAttempts > 0) {
+          reconnectAttempts = 0
+          emitConnection({ connection: 'open' })
+        }
+      }, 1500)
+    }
     ;(async () => {
       let failure: Error | undefined
       try {
@@ -333,6 +345,10 @@ export function makeSignalSocket(config: SignalSocketConfig) {
         if (!closed) logger.error({ err }, 'Receive loop error')
       } finally {
         receiveLoopRunning = false
+        if (readyTimer) {
+          clearTimeout(readyTimer)
+          readyTimer = null
+        }
       }
       if (!closed) scheduleReconnect(failure)
     })()
@@ -637,6 +653,10 @@ export function makeSignalSocket(config: SignalSocketConfig) {
       if (reconnectTimer) {
         clearTimeout(reconnectTimer)
         reconnectTimer = null
+      }
+      if (readyTimer) {
+        clearTimeout(readyTimer)
+        readyTimer = null
       }
       try {
         await engine.stopReceiving(dataPath)

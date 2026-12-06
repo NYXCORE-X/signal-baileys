@@ -3,7 +3,7 @@
  *
  * An engine does the actual Signal work: provisioning, the encrypted connection,
  * sending and receiving. `makeSignalSocket` only talks to this interface, so you can
- * plug in the built-in default, or your own engine (e.g. `@nyxcore/signal-core`):
+ * plug in the built-in default, or your own engine (the default is the signal-cli engine):
  *
  *   makeSignalSocket({ auth: state, engine: myEngine })
  *

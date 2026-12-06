@@ -1,5 +1,7 @@
 # Writing your own engine
 
+The default engine already drives signal-cli (see [SIGNAL-CLI.md](SIGNAL-CLI.md)). Read on only if you want to replace it.
+
 `@nyxcore/signal-baileys` is the friendly API (sockets, events, reconnect, helpers).
 An **engine** is what really speaks Signal. The socket only talks to the `SignalEngine`
 interface in `src/Engine/types.ts`, so you can replace the default engine with your own:
@@ -28,7 +30,7 @@ Optional methods turn features on automatically (`sock.capabilities` shows what 
 `downloadAttachment`, `sendMessageWithAttachment`, `sendGroupMessageWithAttachment`,
 `sendTyping`, `sendReadReceipt`, `sendDeleteMessage`, `register`, `confirmRegistration`.
 
-## Roadmap for a from-scratch engine (`@nyxcore/signal-core`)
+## Roadmap for a from-scratch engine
 
 Build it on Signal's official `libsignal` (note: AGPL-3.0, which applies to your engine too).
 Each milestone ships on its own and works with the socket as soon as it exists.

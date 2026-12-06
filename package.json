@@ -1,6 +1,6 @@
 {
   "name": "@nyxcore/signal-baileys",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Baileys-style Signal connector for Node.js — QR linking, groups, reactions, registration, Redis auth.",
   "type": "module",
   "main": "./dist/index.js",
@@ -46,8 +46,7 @@
   "optionalDependencies": {
     "qrcode": "^1.5.4",
     "ioredis": "^5.4.2",
-    "pino-pretty": "^13.0.0",
-    "@milady/signal-native": "^0.1.0"
+    "pino-pretty": "^13.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
@@ -57,6 +56,7 @@
   },
   "files": [
     "dist",
+    "docs",
     "README.md",
     "LICENSE",
     "CHANGELOG.md"

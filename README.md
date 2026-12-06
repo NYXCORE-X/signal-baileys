@@ -31,10 +31,11 @@ It is unofficial and not affiliated with or endorsed by Signal. Use it responsib
 | **Message store** | `makeInMemoryStore`: remembers messages, contacts and groups; saves to and loads from a file. |
 | **Safe sending** | `sendQueued` (per-chat queue with gaps) and `sendBulk`. Duplicate incoming messages are dropped for you. |
 | **Health check** | `sock.diagnose()` tells you if you are connected and what looks wrong. |
+| **Engine: signal-cli** | Talks to Signal through [signal-cli](https://github.com/AsamK/signal-cli) over JSON-RPC. One-call installer included. See [docs/SIGNAL-CLI.md](docs/SIGNAL-CLI.md). |
 | **Pluggable engine** | The socket runs on a small `SignalEngine` interface. Bring your own engine with `makeSignalSocket({ engine })`. See [docs/ENGINE.md](docs/ENGINE.md). |
 | **Helpers** | Baileys-style JID and message helpers: `jidNormalizedUser`, `isJidGroup`, `getContentType`, `extractMessageText`. |
-| **Media API** | `sendMessage` with `image` / `video` / `audio` / `document`, and `downloadMediaMessage`. The API is in place; see [Media](#media). |
-| **Typing, read receipts, delete** | `sock.sendTyping`, `sock.readMessages`, `sock.deleteMessage`. They switch on automatically when the engine supports them. |
+| **Media** | `sendMessage` with `image` / `video` / `audio` / `document`, and `downloadMediaMessage`. See [Media](#media). |
+| **Typing, read receipts, delete** | `sock.sendTyping`, `sock.readMessages`, `sock.deleteMessage`. Supported by the signal-cli engine. |
 
 ## Install
 
@@ -42,6 +43,15 @@ It is unofficial and not affiliated with or endorsed by Signal. Use it responsib
 npm install @nyxcore/signal-baileys
 npm install qrcode   # optional: nicer terminal QR
 ```
+
+You also need **signal-cli** next to your bot. On Linux x86_64 the library can download it for you:
+
+```ts
+import { installSignalCli } from '@nyxcore/signal-baileys'
+await installSignalCli({ dir: './data/bin' }) // single-file build, no Java needed
+```
+
+Other systems, hosting notes and `SIGNAL_CLI_PATH` are in [docs/SIGNAL-CLI.md](docs/SIGNAL-CLI.md).
 
 Node 20+.
 
@@ -123,7 +133,7 @@ Command handlers can be async, and a command that throws never crashes the bot (
 const sock = makeSignalSocket({ auth: state, engine: myEngine })
 ```
 
-The default engine is an optional dependency, so if you pass your own you can install with `npm install --omit=optional`. The contract and a roadmap for building a full engine are in [docs/ENGINE.md](docs/ENGINE.md).
+The default engine drives signal-cli. If you pass your own engine, signal-cli is not needed. The contract and a roadmap for building a full engine from scratch are in [docs/ENGINE.md](docs/ENGINE.md).
 
 ## Messages & reactions
 
@@ -177,16 +187,14 @@ sock.ev.on('messages.upsert', async (msgs) => {
       const buf = await sock.downloadMediaMessage(m)
       await writeFile(`./inbox/${m.attachments[0].fileName ?? 'file'}`, buf)
     } catch (e: any) {
-      if (e.code === 'ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING') {
-        console.log('Binary transfer not available yet, metadata only:', m.attachments)
-      } else throw e
+      console.log('Could not download', m.attachments[0].fileName, e.message)
     }
   }
 })
 ```
 
-> [!IMPORTANT]
-> Right now the underlying Signal engine only reports attachment **metadata** (type, file name, size). Sending and downloading files throws `ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING` until the engine supports binary transfer. The API is already in place and starts working the moment it does, with no code changes on your side. Check `sock.capabilities` to see what your install supports.
+> [!NOTE]
+> Sending and downloading files go through signal-cli. If you plug in a different engine that cannot transfer files, these calls throw `ERR_SIGNAL_ATTACHMENT_NATIVE_MISSING`. Check `sock.capabilities` to see what your engine supports.
 
 ## Registering a primary number
 
@@ -236,7 +244,7 @@ npm run example:register   # register a primary number
 
 MIT for this package, see [LICENSE](LICENSE). Built by [NYXCORE-X](https://github.com/NYXCORE-X), with API design inspired by [Baileys](https://github.com/WhiskeySockets/Baileys).
 
-This library runs on a native Signal engine that has its own license terms, and parts of it may be AGPL. If you ship a closed-source or commercial product, check the licenses of your installed dependencies first.
+The default engine runs [signal-cli](https://github.com/AsamK/signal-cli) as a separate program. signal-cli is licensed GPL-3.0; that license covers signal-cli itself. Check the licenses of anything else you install.
 
 ---
 

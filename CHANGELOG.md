@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — a real engine
+
+- **New default engine: signal-cli.** `createSignalCliEngine()` drives signal-cli over JSON-RPC: device linking (QR), receiving, text, groups, reactions, typing, read receipts, delete, file send and download, contacts, groups,, and primary registration. All of it is tested against a simulated signal-cli; it has not been verified against the real Signal service yet.
+- `installSignalCli({ dir })` downloads the single-file Linux build of signal-cli for you; `signalCliVersion()` checks an install.
+- Removed the `@milady/signal-native` dependency, which does not exist on npm and meant the library could not connect before.
+- Fix: after a reconnect the connection now reports `open` once the receive loop is healthy, not only after the next message arrives.
+- docs/SIGNAL-CLI.md
+- 29 tests, including end-to-end tests against a fake signal-cli.
+
 ## 0.4.0
 
 - `createCommandRouter`: prefix commands with aliases, quoted args, cooldowns, owner-only, group-only / DM-only, `helpText()`
