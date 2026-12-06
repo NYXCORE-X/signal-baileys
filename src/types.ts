@@ -22,6 +22,12 @@ export interface SignalSocketConfig {
     phoneNumber: string
     useVoice?: boolean
   }
+  /** Reconnect the receive loop automatically when it drops (default true). */
+  autoReconnect?: boolean
+  /** Base delay for exponential backoff, in ms (default 2000, capped at 60000). */
+  reconnectDelayMs?: number
+  /** Give up and emit connection 'close' after this many failed attempts (default 10; 0 = never give up). */
+  maxReconnectAttempts?: number
 }
 
 export interface SignalContact {

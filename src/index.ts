@@ -29,3 +29,15 @@ export type {
   MediaUploadData,
   MediaMessageFields,
 } from './types.js'
+
+export {
+  isJidGroup,
+  isJidUser,
+  jidToId,
+  jidNormalizedUser,
+  jidDecode,
+  toUserJid,
+  toGroupJid,
+} from './Utils/jid.js'
+export { getContentType, extractMessageText, isMediaMessage } from './Utils/messages.js'
+export type { SignalContentType } from './Utils/messages.js'

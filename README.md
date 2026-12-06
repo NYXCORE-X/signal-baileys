@@ -21,6 +21,9 @@ Clean TypeScript API inspired by [Baileys](https://github.com/WhiskeySockets/Bai
 | Primary registration (SMS/voice) | ⚠️ Wired |
 | Multi-file auth | ✅ |
 | Redis auth metadata | ✅ (optional `ioredis`) |
+| Auto-reconnect (exponential backoff) | ✅ |
+| Typing indicator / read receipts / delete | ✅ API ready — needs native bindings (`sock.capabilities`) |
+| JID + message helpers | ✅ |
 
 ## Install
 
@@ -105,6 +108,22 @@ sock.ev.on('messages.upsert', async (msgs) => {
 await sock.connect()
 ```
 
+## Reconnect & helpers
+
+```ts
+const sock = makeSignalSocket({
+  auth: state,
+  autoReconnect: true,       // default
+  reconnectDelayMs: 2000,    // backoff base, capped at 60s
+  maxReconnectAttempts: 10,  // 0 = never give up
+})
+
+import { jidNormalizedUser, isJidGroup, extractMessageText, getContentType } from 'signal-baileys'
+
+console.log(sock.capabilities) // { download, upload, typing, readReceipts, delete }
+await sock.sendTyping(jid, true) // throws ERR_SIGNAL_NATIVE_MISSING until native supports it
+```
+
 ## Groups & reactions
 
 ```ts
@@ -139,8 +158,14 @@ npm run example:register
 
 ## License
 
-MIT (this package). Check `@milady/signal-native` / Presage for AGPL implications.
+MIT (this package). See `LICENSE`. Check `@milady/signal-native` / Presage for AGPL implications.
 
 ---
 
 Built by [NYXCORE-X](https://github.com/NYXCORE-X)
+
+## Releasing (maintainers)
+
+1. Add an npm automation token as the `NPM_TOKEN` repository secret.
+2. `npm version patch` (or `minor` / `major`), then `git push --follow-tags`.
+3. The `Release to npm` workflow builds, publishes with provenance, and creates a GitHub release.

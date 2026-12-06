@@ -33,17 +33,24 @@ import {
   downloadAttachment as downloadAttachmentHelper,
   sendMediaMessage,
 } from '../Utils/media.js'
-import { loadNative, hasNativeDownload, hasNativeUpload } from '../Utils/native.js'
+import {
+  loadNative,
+  hasNativeDownload,
+  hasNativeUpload,
+  hasNativeTyping,
+  hasNativeReadReceipt,
+  hasNativeDelete,
+  nativeMissingError,
+} from '../Utils/native.js'
+import { isJidGroup, jidToId } from '../Utils/jid.js'
 
 export type SignalSocket = ReturnType<typeof makeSignalSocket>
 
 function isGroupJid(jid: string): boolean {
-  return jid.endsWith('@g.us') || (!jid.includes('@') && jid.length >= 32 && !jid.includes('-'))
+  return isJidGroup(jid) || (!jid.includes('@') && jid.length >= 32 && !jid.includes('-'))
 }
 
-function stripJid(jid: string): string {
-  return jid.replace(/@s\.signal$/i, '').replace(/@g\.us$/i, '').trim()
-}
+const stripJid = jidToId
 
 function mapAttachments(raw: any[], downloadAvailable: boolean): SignalAttachment[] {
   if (!Array.isArray(raw)) return []
@@ -144,6 +151,12 @@ export function makeSignalSocket(config: SignalSocketConfig) {
   let closed = false
   let profileCache: SignalProfile | null = null
   let mediaCaps = { download: false, upload: false }
+  let nativeCaps = { typing: false, readReceipts: false, delete: false }
+  const autoReconnect = config.autoReconnect ?? true
+  const baseDelay = config.reconnectDelayMs ?? 2000
+  const maxAttempts = config.maxReconnectAttempts ?? 10
+  let reconnectAttempts = 0
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 
   const markLinked = () => {
     isLinked = true
@@ -160,6 +173,11 @@ export function makeSignalSocket(config: SignalSocketConfig) {
       mediaCaps = {
         download: hasNativeDownload(n),
         upload: hasNativeUpload(n),
+      }
+      nativeCaps = {
+        typing: hasNativeTyping(n),
+        readReceipts: hasNativeReadReceipt(n),
+        delete: hasNativeDelete(n),
       }
       if (!mediaCaps.download || !mediaCaps.upload) {
         logger.debug(
@@ -250,13 +268,40 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     }
   }
 
+  function scheduleReconnect(err?: Error) {
+    if (closed || reconnectTimer) return
+    if (!autoReconnect || (maxAttempts > 0 && reconnectAttempts >= maxAttempts)) {
+      emitConnection({
+        connection: 'close',
+        lastDisconnect: { error: err, date: new Date() },
+      })
+      return
+    }
+    reconnectAttempts += 1
+    const delay = Math.min(baseDelay * 2 ** (reconnectAttempts - 1), 60_000)
+    logger.warn({ attempt: reconnectAttempts, delay }, 'Receive loop dropped, reconnecting')
+    emitConnection({
+      connection: 'connecting',
+      lastDisconnect: { error: err, date: new Date() },
+    })
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      if (!closed) startReceiveLoop()
+    }, delay)
+  }
+
   function startReceiveLoop() {
     if (receiveLoopRunning || closed) return
     receiveLoopRunning = true
     ;(async () => {
+      let failure: Error | undefined
       try {
         await receiveMessages(dataPath, (raw: any) => {
           if (closed) return
+          if (reconnectAttempts > 0) {
+            reconnectAttempts = 0
+            emitConnection({ connection: 'open' })
+          }
           if (
             raw?.isQueueEmpty &&
             !raw?.text &&
@@ -268,17 +313,14 @@ export function makeSignalSocket(config: SignalSocketConfig) {
           const msg = mapIncoming(raw, mediaCaps.download)
           ev.emit('messages.upsert', [msg], 'notify')
         })
+        failure = new Error('Receive stream ended')
       } catch (err: any) {
-        if (!closed) {
-          logger.error({ err }, 'Receive loop error')
-          emitConnection({
-            connection: 'close',
-            lastDisconnect: { error: err, date: new Date() },
-          })
-        }
+        failure = err
+        if (!closed) logger.error({ err }, 'Receive loop error')
       } finally {
         receiveLoopRunning = false
       }
+      if (!closed) scheduleReconnect(failure)
     })()
   }
 
@@ -397,6 +439,37 @@ export function makeSignalSocket(config: SignalSocketConfig) {
       return { ...mediaCaps }
     },
 
+    /** Show / hide the typing indicator. Needs native support (see `sock.capabilities`). */
+    async sendTyping(jid: string, started = true): Promise<void> {
+      const n = await loadNative()
+      if (!hasNativeTyping(n) || !n.sendTyping) throw nativeMissingError('Typing indicators')
+      await n.sendTyping(dataPath, stripJid(jid), started)
+    },
+
+    /** Mark messages from a sender as read. Needs native support. */
+    async readMessages(keys: { remoteJid: string; id: string }[]): Promise<void> {
+      const n = await loadNative()
+      if (!hasNativeReadReceipt(n) || !n.sendReadReceipt) throw nativeMissingError('Read receipts')
+      const bySender = new Map<string, number[]>()
+      for (const k of keys) {
+        const sender = stripJid(k.remoteJid)
+        bySender.set(sender, [...(bySender.get(sender) ?? []), Number(k.id)])
+      }
+      for (const [sender, timestamps] of bySender) await n.sendReadReceipt(dataPath, sender, timestamps)
+    },
+
+    /** Delete a sent message for everyone. Needs native support. */
+    async deleteMessage(jid: string, key: { id: string }): Promise<void> {
+      const n = await loadNative()
+      if (!hasNativeDelete(n) || !n.sendDeleteMessage) throw nativeMissingError('Message deletion')
+      await n.sendDeleteMessage(dataPath, stripJid(jid), Number(key.id))
+    },
+
+    /** Everything optional the installed native build supports. */
+    get capabilities() {
+      return { ...mediaCaps, ...nativeCaps }
+    },
+
     async groupFetchAllParticipating(): Promise<Record<string, SignalGroup>> {
       const groups = (await listGroups(dataPath)) as SignalGroup[]
       const map: Record<string, SignalGroup> = {}
@@ -423,6 +496,10 @@ export function makeSignalSocket(config: SignalSocketConfig) {
 
     async end() {
       closed = true
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
       try {
         await stopReceiving(dataPath)
       } catch {

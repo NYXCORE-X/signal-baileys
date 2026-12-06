@@ -23,6 +23,10 @@ export type NativeFns = {
     filePath: string,
     contentType?: string
   ) => Promise<{ timestamp: number }>
+  // Optional, picked up automatically when upstream binds them
+  sendTyping?: (dataPath: string, recipient: string, started: boolean) => Promise<void>
+  sendReadReceipt?: (dataPath: string, sender: string, timestamps: number[]) => Promise<void>
+  sendDeleteMessage?: (dataPath: string, recipient: string, targetTimestamp: number) => Promise<void>
   // known stable APIs (always expected)
   [key: string]: unknown
 }
@@ -58,3 +62,24 @@ Options:
      https://github.com/milady-ai/signal-native
   2. When those land, signal-baileys will use them automatically — no API change.
 `.trim()
+
+export function hasNativeTyping(n: NativeFns): boolean {
+  return typeof n.sendTyping === 'function'
+}
+
+export function hasNativeReadReceipt(n: NativeFns): boolean {
+  return typeof n.sendReadReceipt === 'function'
+}
+
+export function hasNativeDelete(n: NativeFns): boolean {
+  return typeof n.sendDeleteMessage === 'function'
+}
+
+export function nativeMissingError(feature: string): Error {
+  const err = new Error(
+    `${feature} is not exposed by the installed @milady/signal-native yet. ` +
+      'signal-baileys will use it automatically once upstream adds it: https://github.com/milady-ai/signal-native'
+  )
+  ;(err as any).code = 'ERR_SIGNAL_NATIVE_MISSING'
+  return err
+}

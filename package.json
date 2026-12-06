@@ -1,6 +1,6 @@
 {
   "name": "signal-baileys",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Baileys-style Signal connector for Node.js — QR linking, groups, reactions, registration, Redis auth.",
   "type": "module",
   "main": "./dist/index.js",
@@ -18,7 +18,9 @@
     "example:bot": "tsx examples/simple-bot.ts",
     "example:register": "tsx examples/primary-register.ts",
     "typecheck": "tsc --noEmit",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run clean && npm run build",
+    "release:check": "npm run typecheck && npm run build && npm pack --dry-run"
   },
   "keywords": [
     "signal",
@@ -50,5 +52,23 @@
     "@types/qrcode": "^1.5.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NYXCORE-X/signal-baileys.git"
+  },
+  "bugs": {
+    "url": "https://github.com/NYXCORE-X/signal-baileys/issues"
+  },
+  "homepage": "https://github.com/NYXCORE-X/signal-baileys#readme",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }
