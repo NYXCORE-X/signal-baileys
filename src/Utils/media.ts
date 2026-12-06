@@ -43,7 +43,7 @@ export async function materializeUpload(
   if (data.buffer) {
     const dir = join(tmpdir(), 'signal-baileys-upload')
     await mkdir(dir, { recursive: true })
-    const fileName = data.fileName ?? `upload-${randomBytes(6).toString('hex')}`
+    const fileName = basename(data.fileName ?? `upload-${randomBytes(6).toString('hex')}`)
     const filePath = join(dir, fileName)
     await writeFile(filePath, data.buffer)
     const mimetype = data.mimetype ?? guessMime(fileName)

@@ -145,6 +145,11 @@ export function makeSignalSocket(config: SignalSocketConfig) {
   let profileCache: SignalProfile | null = null
   let mediaCaps = { download: false, upload: false }
 
+  const markLinked = () => {
+    isLinked = true
+    if (typeof config.auth === 'object' && config.auth !== null) config.auth.linked = true
+  }
+
   const emitConnection = (update: ConnectionUpdate) => {
     ev.emit('connection.update', update)
   }
@@ -174,7 +179,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
       if (printQR) await printQRToTerminal(provisioningUrl)
       emitConnection({ connection: 'connecting', qr: provisioningUrl })
       await finishLink(dataPath)
-      isLinked = true
+      markLinked()
       try {
         profileCache = await getProfile(dataPath)
       } catch {
@@ -217,7 +222,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     try {
       emitConnection({ connection: 'connecting' })
       const profile = await getProfile(dataPath)
-      isLinked = true
+      markLinked()
       profileCache = profile
       await probeMediaCaps()
       logger.info({ phone: profile?.phoneNumber }, 'Restored existing session')
@@ -281,6 +286,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     ev,
 
     async connect() {
+      closed = false
       const restored = await tryExistingSession()
       if (restored) return
       if (config.registration?.phoneNumber) {
@@ -292,7 +298,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
 
     async confirmRegistration(code: string) {
       await nativeConfirmRegistration(dataPath, code)
-      isLinked = true
+      markLinked()
       try {
         profileCache = await getProfile(dataPath)
       } catch {
