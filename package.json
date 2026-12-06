@@ -20,7 +20,8 @@
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
     "prepublishOnly": "npm run clean && npm run build",
-    "release:check": "npm run typecheck && npm run build && npm pack --dry-run"
+    "release:check": "npm run typecheck && npm run build && npm pack --dry-run",
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "keywords": [
     "signal",
