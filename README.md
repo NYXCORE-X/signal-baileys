@@ -26,6 +26,11 @@ It is unofficial and not affiliated with or endorsed by Signal. Use it responsib
 | **Reliability** | Auto-reconnect with exponential backoff and a Baileys-style multi-file auth state. |
 | **Registration** | Register a primary number by SMS or voice call. |
 | **Storage** | Multi-file auth, plus optional Redis for multi-instance metadata. |
+| **Command router** | `createCommandRouter`: prefixes, aliases, quoted args, cooldowns, owner-only, group-only / DM-only, auto help text. |
+| **Waiting for replies** | `waitForMessage`, `waitForReply`, `waitForReaction`: build conversations and quizzes in a few lines. |
+| **Message store** | `makeInMemoryStore`: remembers messages, contacts and groups; saves to and loads from a file. |
+| **Safe sending** | `sendQueued` (per-chat queue with gaps) and `sendBulk`. Duplicate incoming messages are dropped for you. |
+| **Health check** | `sock.diagnose()` tells you if you are connected and what looks wrong. |
 | **Pluggable engine** | The socket runs on a small `SignalEngine` interface. Bring your own engine with `makeSignalSocket({ engine })`. See [docs/ENGINE.md](docs/ENGINE.md). |
 | **Helpers** | Baileys-style JID and message helpers: `jidNormalizedUser`, `isJidGroup`, `getContentType`, `extractMessageText`. |
 | **Media API** | `sendMessage` with `image` / `video` / `audio` / `document`, and `downloadMediaMessage`. The API is in place; see [Media](#media). |
@@ -73,6 +78,44 @@ await sock.connect()
 ```
 
 The first run prints a QR code. After you scan it, the session is saved and the next run connects on its own.
+
+## Bot toolkit
+
+```ts
+import { createCommandRouter, makeInMemoryStore } from '@nyxcore/signal-baileys'
+
+// commands
+const router = createCommandRouter(sock, { prefix: '!', owners: ['your-uuid'], cooldownMs: 1500 })
+router
+  .command({ name: 'ping', run: (c) => c.reply('pong') })
+  .command({ name: 'say', aliases: ['echo'], usage: '<text>', run: (c) => c.reply(c.text) })
+  .command({ name: 'restart', ownerOnly: true, run: (c) => c.reply('restarting…') })
+  .command({ name: 'help', run: (c) => c.reply(router.helpText()) })
+  .bind()
+
+// conversations
+await sock.sendMessage(jid, { text: 'What is your name?' })
+const answer = await sock.waitForReply(jid, senderUuid, { timeout: 20_000 }) // { text, message } | null
+
+const sent = await sock.sendMessage(jid, { text: 'React with 🔥' })
+const reaction = await sock.waitForReaction({ id: String(sent.timestamp) }, { emoji: '🔥', timeout: 15_000 })
+
+// remember things
+const store = makeInMemoryStore({ maxMessagesPerChat: 500 })
+store.bind(sock.ev)
+await store.readFromFile('./store.json')
+setInterval(() => store.writeToFile('./store.json'), 30_000)
+store.loadMessages(jid, 20)
+
+// gentle sending
+await sock.sendQueued(jid, { text: 'one' })          // waits its turn, ~700ms gap per chat
+await sock.sendBulk([jid1, jid2], { text: 'Hello' }, { delay: 2500 })
+
+// health
+console.log(sock.diagnose()) // { connected, engine, capabilities, problems, healthy, ... }
+```
+
+Command handlers can be async, and a command that throws never crashes the bot (use `onError` to customise).
 
 ## Bring your own engine
 
@@ -175,6 +218,7 @@ Encryption keys always stay on local disk. Redis only holds link metadata (linke
 ```bash
 npm run example:link       # link a device with a QR code
 npm run example:bot        # ping / groups / reactions bot
+npm run example:commands   # command router + store + waitForReply
 npm run example:register   # register a primary number
 ```
 

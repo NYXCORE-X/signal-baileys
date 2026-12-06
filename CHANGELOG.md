@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- `createCommandRouter`: prefix commands with aliases, quoted args, cooldowns, owner-only, group-only / DM-only, `helpText()`
+- `sock.waitForMessage`, `sock.waitForReply`, `sock.waitForReaction`
+- `makeInMemoryStore`: messages, contacts, groups, file persistence
+- `sock.sendQueued`, `sock.sendBulk`, `sock.reply`
+- `sock.diagnose()` health report
+- Duplicate incoming messages are dropped (`dedupe`, default on)
+- Test suite expanded to 11 tests, new `examples/command-bot.ts`
+
 ## 0.3.0 — renamed to `@nyxcore/signal-baileys`
 
 

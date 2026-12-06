@@ -44,3 +44,8 @@ export type { SignalContentType } from './Utils/messages.js'
 
 export type { SignalEngine, EngineMessage } from './Engine/types.js'
 export { createDefaultEngine } from './Engine/default.js'
+
+export { makeInMemoryStore } from './Utils/store.js'
+export type { InMemoryStore, InMemoryStoreOptions } from './Utils/store.js'
+export { createCommandRouter, parseArgs } from './Utils/commands.js'
+export type { Command, CommandContext, CommandRouterOptions } from './Utils/commands.js'

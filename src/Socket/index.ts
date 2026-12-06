@@ -29,7 +29,7 @@ import {
   hasNativeDelete,
   nativeMissingError,
 } from '../Utils/native.js'
-import { isJidGroup, jidToId } from '../Utils/jid.js'
+import { isJidGroup, jidToId, jidNormalizedUser } from '../Utils/jid.js'
 
 export type SignalSocket = ReturnType<typeof makeSignalSocket>
 
@@ -145,6 +145,36 @@ export function makeSignalSocket(config: SignalSocketConfig) {
   const maxAttempts = config.maxReconnectAttempts ?? 10
   let reconnectAttempts = 0
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  const dedupe = config.dedupe ?? true
+  const seen = new Map<string, number>()
+  const sendGates = new Map<string, Promise<unknown>>()
+  const lastSendAt = new Map<string, number>()
+
+  function isDuplicate(m: SignalMessage): boolean {
+    if (!dedupe) return false
+    const k = `${m.key.remoteJid}|${m.senderUuid}|${m.messageTimestamp}|${m.isReaction ? 'r' : 'm'}|${m.message?.conversation ?? m.message?.reactionMessage?.text ?? ''}`
+    const now = Date.now()
+    if (seen.has(k)) return true
+    seen.set(k, now)
+    if (seen.size > 5000) for (const [key, t] of seen) if (now - t > 600_000 || seen.size > 4000) seen.delete(key)
+    return false
+  }
+
+  function waitFor<T>(timeout: number, pick: (msgs: SignalMessage[]) => T | undefined): Promise<T | null> {
+    return new Promise((resolve) => {
+      const onUpsert = (msgs: SignalMessage[]) => {
+        const r = pick(msgs)
+        if (r !== undefined) done(r)
+      }
+      const timer = setTimeout(() => done(null), timeout)
+      const done = (v: T | null) => {
+        clearTimeout(timer)
+        ;(ev as any).off('messages.upsert', onUpsert)
+        resolve(v)
+      }
+      ;(ev as any).on('messages.upsert', onUpsert)
+    })
+  }
 
   const markLinked = () => {
     isLinked = true
@@ -294,6 +324,7 @@ export function makeSignalSocket(config: SignalSocketConfig) {
             return
           }
           const msg = mapIncoming(raw, mediaCaps.download)
+          if (isDuplicate(msg)) return
           ev.emit('messages.upsert', [msg], 'notify')
         })
         failure = new Error('Receive stream ended')
@@ -426,6 +457,124 @@ export function makeSignalSocket(config: SignalSocketConfig) {
     /** Whether current native build supports attachment binary transfer */
     get mediaCapabilities() {
       return { ...mediaCaps }
+    },
+
+    /** Reply in the same chat as `msg`. (Quoted replies need engine support and are not used yet.) */
+    async reply(msg: SignalMessage, content: AnyMessageContent) {
+      return sock.sendMessage(msg.key.remoteJid, content)
+    },
+
+    /**
+     * Send through a per-chat queue so messages go out one at a time with a small gap
+     * (default 700ms + up to 300ms random jitter). Gentler on rate limits than a tight loop.
+     */
+    async sendQueued(
+      jid: string,
+      content: AnyMessageContent,
+      opts: { minGap?: number; jitter?: number } = {}
+    ): Promise<{ timestamp: number }> {
+      const minGap = opts.minGap ?? 700
+      const jitter = opts.jitter ?? 300
+      const prev = sendGates.get(jid) ?? Promise.resolve()
+      const run = prev.then(async () => {
+        const wait = (lastSendAt.get(jid) ?? 0) + minGap + Math.random() * jitter - Date.now()
+        if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+        try {
+          return await sock.sendMessage(jid, content)
+        } finally {
+          lastSendAt.set(jid, Date.now())
+        }
+      })
+      sendGates.set(jid, run.catch(() => {}))
+      return run
+    },
+
+    /** Send the same content to many chats, one after another, with a delay (default 2500ms). */
+    async sendBulk(
+      jids: string[],
+      content: AnyMessageContent,
+      opts: { delay?: number } = {}
+    ): Promise<Array<{ jid: string; ok: boolean; timestamp?: number; error?: unknown }>> {
+      const delay = opts.delay ?? 2500
+      const results: Array<{ jid: string; ok: boolean; timestamp?: number; error?: unknown }> = []
+      for (let i = 0; i < jids.length; i++) {
+        if (i > 0 && delay > 0) await new Promise((r) => setTimeout(r, delay))
+        try {
+          const r = await sock.sendMessage(jids[i], content)
+          results.push({ jid: jids[i], ok: true, timestamp: r.timestamp })
+        } catch (error) {
+          results.push({ jid: jids[i], ok: false, error })
+        }
+      }
+      return results
+    },
+
+    /** Wait for the next message in a chat. Resolves with the message, or null on timeout. */
+    waitForMessage(
+      jid: string,
+      opts: { from?: string; timeout?: number; includeSelf?: boolean; filter?: (m: SignalMessage) => boolean } = {}
+    ): Promise<SignalMessage | null> {
+      const chat = jidNormalizedUser(jid)
+      return waitFor(opts.timeout ?? 30_000, (msgs) =>
+        msgs.find(
+          (m) =>
+            m.key.remoteJid === chat &&
+            !m.isReaction &&
+            (opts.includeSelf || !m.key.fromMe) &&
+            (!opts.from || jidToId(m.senderUuid) === jidToId(opts.from)) &&
+            (!opts.filter || opts.filter(m))
+        )
+      )
+    },
+
+    /** Wait for a text reply from one person. Resolves with { text, message }, or null on timeout. */
+    async waitForReply(
+      jid: string,
+      from: string,
+      opts: { timeout?: number } = {}
+    ): Promise<{ text: string; message: SignalMessage } | null> {
+      const message = await sock.waitForMessage(jid, {
+        from,
+        timeout: opts.timeout,
+        filter: (m) => !!m.message?.conversation,
+      })
+      return message ? { text: message.message!.conversation!, message } : null
+    },
+
+    /** Wait for a reaction on a message you sent (optionally a specific emoji). */
+    waitForReaction(
+      target: { id: string },
+      opts: { emoji?: string; timeout?: number } = {}
+    ): Promise<{ emoji: string; from: string } | null> {
+      return waitFor(opts.timeout ?? 30_000, (msgs) => {
+        for (const m of msgs) {
+          const r = m.message?.reactionMessage
+          if (r && r.key.id === target.id && (!opts.emoji || r.text === opts.emoji)) {
+            return { emoji: r.text, from: m.senderUuid }
+          }
+        }
+        return undefined
+      })
+    },
+
+    /** Quick health report: connection state, engine, capabilities, and anything that looks wrong. */
+    diagnose() {
+      const problems: string[] = []
+      if (!isLinked) problems.push('Not linked / not connected yet')
+      if (isLinked && !receiveLoopRunning && !closed) problems.push('Receive loop is not running')
+      if (reconnectAttempts > 0) problems.push(`Reconnecting (attempt ${reconnectAttempts})`)
+      if (closed) problems.push('Socket was ended with sock.end()')
+      return {
+        connected: isLinked && receiveLoopRunning && !closed,
+        user: sock.user,
+        engine: engine.name,
+        capabilities: { ...mediaCaps, ...nativeCaps },
+        reconnectAttempts,
+        receiveLoopRunning,
+        queuedChats: sendGates.size,
+        problems,
+        healthy: problems.length === 0,
+      }
     },
 
     /** Show / hide the typing indicator. Needs native support (see `sock.capabilities`). */

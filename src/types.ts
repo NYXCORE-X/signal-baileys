@@ -23,6 +23,8 @@ export interface SignalSocketConfig {
     phoneNumber: string
     useVoice?: boolean
   }
+  /** Drop duplicate incoming messages (default true). */
+  dedupe?: boolean
   /** Your own Signal engine. Defaults to the built-in one. */
   engine?: SignalEngine
   /** Reconnect the receive loop automatically when it drops (default true). */

@@ -1,6 +1,6 @@
 {
   "name": "@nyxcore/signal-baileys",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Baileys-style Signal connector for Node.js — QR linking, groups, reactions, registration, Redis auth.",
   "type": "module",
   "main": "./dist/index.js",
@@ -21,7 +21,8 @@
     "clean": "rm -rf dist",
     "prepublishOnly": "npm run clean && npm run build",
     "release:check": "npm run typecheck && npm run build && npm pack --dry-run",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node --test test/*.test.mjs",
+    "example:commands": "tsx examples/command-bot.ts"
   },
   "keywords": [
     "signal",
